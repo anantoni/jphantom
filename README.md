@@ -74,6 +74,26 @@ count as existing but are not scanned; nothing else is consulted. Only the
 generated classes are written (to `-d`): exactly the classes that exist
 nowhere in the inputs or on the classpath. Existing classes are never modified.
 
+### Changes in 1.4.7
+
+- A phantom class constrained to extend two present classes neither of which
+  extends the other has no solution, and the class solver, which retries with
+  another random order after each conflict, never terminated (seen on
+  litemall: a phantom `groovy.lang.Reference` below both `java.lang.String`
+  and `java.lang.Class`). These constraints are now found before solving and
+  are insolvable: an error by default, skipped and counted with `--lenient`.
+  The ones skipped are the phantom's constraints that lead to a present class
+  incomparable with another of its present superclasses, at the phantom where
+  the two meet.
+- The class solver built each component as a subgraph of the whole constraint
+  graph, which scans every edge, once per component: quadratic in the number
+  of phantom classes. It now takes the component's own edges.
+
+### Changes in 1.4.6
+
+- ASM 9.11.1, which reads Java 27 and 28 class files (ASM 9.8 rejected
+  class file versions newer than Java 26).
+
 ### Changes in 1.4.5
 
 - Several runs in one JVM: each `Driver.main` starts from default options, no

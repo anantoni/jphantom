@@ -246,6 +246,8 @@ public class BasicSolver extends InterfaceSolver<Type,SubtypeConstraint,ClassHie
             }
         }
 
+        removeIncomparableBounds(graph);
+
         // Create specialized single inheritance solver
         // that prioritizes direct subclasses
         classSolver = new SingleInheritanceSolver<Type,SubtypeConstraint>(graph, OBJECT)
@@ -291,6 +293,104 @@ public class BasicSolver extends InterfaceSolver<Type,SubtypeConstraint,ClassHie
                 continue;
             }
         }
+    }
+
+    /**
+     * A phantom class's superclass is one class, so the present classes it must
+     * extend (directly, or through other phantoms) lie on one superclass chain
+     * of the present hierarchy. Constraints that place a phantom below two
+     * present classes neither of which extends the other (seen: a phantom
+     * groovy.lang.Reference below both java.lang.String and java.lang.Class)
+     * have no solution, whatever order the class solver tries: they are
+     * insolvable (strict: fail; --lenient: report and skip). The constraints
+     * skipped are the out-edges of the phantom where two such bounds meet,
+     * the ones that lead to a bound incomparable with another; phantoms below it
+     * keep theirs.
+     */
+    private void removeIncomparableBounds(DirectedGraph<Type,SubtypeConstraint> graph)
+    {
+        while (true) {
+            Map<Type,Set<Type>> bounds = new HashMap<>();
+            for (Type v : graph.vertexSet())
+                presentBounds(graph, v, bounds, new HashSet<Type>());
+
+            List<Type> conflicted = new ArrayList<>(), origins = new ArrayList<>();
+            for (Type v : graph.vertexSet()) {
+                if (hierarchy.contains(v) || isChain(bounds.get(v)))
+                    continue;
+                conflicted.add(v);
+                // Where the conflict arises: no phantom above v has one already
+                boolean origin = true;
+                for (SubtypeConstraint e : graph.outgoingEdgesOf(v)) {
+                    Type t = graph.getEdgeTarget(e);
+                    if (!hierarchy.contains(t) && !isChain(bounds.get(t)))
+                        origin = false;
+                }
+                if (origin)
+                    origins.add(v);
+            }
+            if (conflicted.isEmpty())
+                return;
+            // Conflicted phantoms on a cycle have no origin: cut at each of them
+            if (origins.isEmpty())
+                origins = conflicted;
+
+            List<SubtypeConstraint> skip = new ArrayList<>();
+            for (Type v : origins) {
+                Set<Type> all = bounds.get(v);
+                for (SubtypeConstraint e : graph.outgoingEdgesOf(v))
+                    for (Type b : bounds.get(graph.getEdgeTarget(e)))
+                        if (!comparableWithAll(b, all)) {
+                            skip.add(e);
+                            break;
+                        }
+            }
+            for (SubtypeConstraint e : skip) {
+                insolvable(e);
+                graph.removeEdge(e);
+            }
+        }
+    }
+
+    // The present classes v must extend, through phantoms (v itself if present).
+    private Set<Type> presentBounds(DirectedGraph<Type,SubtypeConstraint> graph, Type v,
+                                    Map<Type,Set<Type>> memo, Set<Type> visiting)
+    {
+        Set<Type> result = memo.get(v);
+        if (result != null)
+            return result;
+        result = new HashSet<>();
+        if (hierarchy.contains(v)) {
+            result.add(v);
+        } else if (visiting.add(v)) {
+            for (SubtypeConstraint e : graph.outgoingEdgesOf(v))
+                result.addAll(presentBounds(graph, graph.getEdgeTarget(e), memo, visiting));
+            visiting.remove(v);
+        }
+        memo.put(v, result);
+        return result;
+    }
+
+    private boolean isChain(Set<Type> types) {
+        for (Type a : types)
+            if (!comparableWithAll(a, types))
+                return false;
+        return true;
+    }
+
+    private boolean comparableWithAll(Type a, Set<Type> types) {
+        for (Type b : types)
+            if (!extendsOrEquals(a, b) && !extendsOrEquals(b, a))
+                return false;
+        return true;
+    }
+
+    // a is b or a (present) has b in its superclass chain
+    private boolean extendsOrEquals(Type a, Type b) {
+        for (Type t = a; t != null; t = hierarchy.contains(t) ? hierarchy.getSuperclass(t) : null)
+            if (t.equals(b))
+                return true;
+        return false;
     }
 
     @Override

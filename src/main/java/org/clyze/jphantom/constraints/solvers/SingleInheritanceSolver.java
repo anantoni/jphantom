@@ -43,9 +43,17 @@ public class SingleInheritanceSolver<V,E> extends AbstractSolver<V,E,Map<V,V>>
         UndirectedGraph<V,E> undirectedView = new AsUndirectedGraph<>(graph);
 
         Set<V> nodes = new ConnectivityInspector<>(undirectedView).connectedSetOf(node);
-        DirectedGraph<V,E> subgraph = new DirectedSubgraph<>(graph, nodes, null);
+
+        // The component's own edges are the outgoing edges of its vertices (an
+        // edge's target is in the same component). A DirectedSubgraph would scan
+        // every edge of the whole graph, once per component: quadratic over the
+        // many components placed under the root.
         DirectedGraph<V,E> result = new SimpleDirectedGraph<>(graph.getEdgeFactory());
-        Graphs.addGraph(result, subgraph);
+        for (V v : nodes)
+            result.addVertex(v);
+        for (V v : nodes)
+            for (E e : graph.outgoingEdgesOf(v))
+                result.addEdge(v, graph.getEdgeTarget(e), e);
 
         return result;
     }
